@@ -101,7 +101,7 @@ function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     })
-    const datos = await respuesta.json()
+    const datos = await respuesta.json().catch(() => ({}))
 
     if (
       modo === 'login' &&
@@ -140,7 +140,7 @@ function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, codigo }),
     })
-    const datos = await respuesta.json()
+    const datos = await respuesta.json().catch(() => ({}))
 
     if (!respuesta.ok) {
       setError(datos.error ?? 'Ocurrió un error')
@@ -152,13 +152,19 @@ function App() {
 
   async function reenviarCodigo() {
     setError('')
+    setMensaje('')
 
     const respuesta = await fetch(`${API}/reenviar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
     })
-    const datos = await respuesta.json()
+    const datos = await respuesta.json().catch(() => ({}))
+
+    if (!respuesta.ok) {
+      setError(datos.error ?? 'No pudimos enviar el correo. Probá de nuevo.')
+      return
+    }
     setMensaje(datos.mensaje ?? '')
   }
 
