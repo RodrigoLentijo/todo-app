@@ -10,13 +10,18 @@ type Tarea = {
 type Modo = 'login' | 'registro' | 'verificar'
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api'
+const MS_AVISO_LENTO = 2500
 
-function pedir(ruta: string, token: string | null, opciones: RequestInit = {}) {
+function llamar(
+  ruta: string,
+  opciones: RequestInit = {},
+  token: string | null = null
+) {
   return fetch(`${API}${ruta}`, {
     ...opciones,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   })
 }
@@ -43,10 +48,15 @@ function App() {
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
 
+  const [cargando, setCargando] = useState(false)
+  const [conectando, setConectando] = useState(false)
+
   useEffect(() => {
     if (!token) return
 
-    pedir('/tareas', token)
+    const temporizador = setTimeout(() => setConectando(true), MS_AVISO_LENTO)
+
+    llamar('/tareas', {}, token)
       .then((respuesta) => {
         if (respuesta.status === 401) {
           limpiarSesion()
@@ -56,7 +66,22 @@ function App() {
         return respuesta.json()
       })
       .then((datos) => setTareas(datos))
+      .catch(() => setError('No pudimos conectar con el servidor.'))
+      .finally(() => {
+        clearTimeout(temporizador)
+        setConectando(false)
+      })
   }, [token])
+
+  async function conAviso(peticion: Promise<Response>) {
+    const temporizador = setTimeout(() => setConectando(true), MS_AVISO_LENTO)
+    try {
+      return await peticion
+    } finally {
+      clearTimeout(temporizador)
+      setConectando(false)
+    }
+  }
 
   function cambiarModo(nuevo: Modo) {
     setModo(nuevo)
@@ -94,78 +119,104 @@ function App() {
     e.preventDefault()
     setError('')
     setMensaje('')
+    setCargando(true)
 
-    const ruta = modo === 'login' ? '/login' : '/registro'
-    const respuesta = await fetch(`${API}${ruta}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    })
-    const datos = await respuesta.json().catch(() => ({}))
+    try {
+      const ruta = modo === 'login' ? '/login' : '/registro'
+      const respuesta = await conAviso(
+        llamar(ruta, {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        })
+      )
+      const datos = await respuesta.json().catch(() => ({}))
 
-    if (
-      modo === 'login' &&
-      respuesta.status === 403 &&
-      datos.requiereVerificacion
-    ) {
+      if (
+        modo === 'login' &&
+        respuesta.status === 403 &&
+        datos.requiereVerificacion
+      ) {
+        setPassword('')
+        setModo('verificar')
+        setMensaje(
+          'Tu cuenta todavía no está verificada. Ingresá el código que te enviamos o pedí uno nuevo.'
+        )
+        return
+      }
+
+      if (!respuesta.ok) {
+        setError(
+          datos.error ?? 'No se pudo completar la operación. Probá de nuevo.'
+        )
+        return
+      }
+
+      if (modo === 'login') {
+        iniciarSesion(datos)
+        return
+      }
+
       setPassword('')
       setModo('verificar')
-      setMensaje(
-        'Tu cuenta todavía no está verificada. Ingresá el código que te enviamos o pedí uno nuevo.'
-      )
-      return
+      setMensaje(`${datos.mensaje}. Revisá la casilla de ${datos.email}.`)
+    } catch {
+      setError('No pudimos conectar con el servidor. Probá de nuevo.')
+    } finally {
+      setCargando(false)
     }
-
-    if (!respuesta.ok) {
-      setError(datos.error ?? 'Ocurrió un error')
-      return
-    }
-
-    if (modo === 'login') {
-      iniciarSesion(datos)
-      return
-    }
-
-    setPassword('')
-    setModo('verificar')
-    setMensaje(`${datos.mensaje}. Revisá la casilla de ${datos.email}.`)
   }
 
   async function verificarCodigo(e: FormEvent) {
     e.preventDefault()
     setError('')
+    setCargando(true)
 
-    const respuesta = await fetch(`${API}/verificar`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, codigo }),
-    })
-    const datos = await respuesta.json().catch(() => ({}))
+    try {
+      const respuesta = await conAviso(
+        llamar('/verificar', {
+          method: 'POST',
+          body: JSON.stringify({ email, codigo }),
+        })
+      )
+      const datos = await respuesta.json().catch(() => ({}))
 
-    if (!respuesta.ok) {
-      setError(datos.error ?? 'Ocurrió un error')
-      return
+      if (!respuesta.ok) {
+        setError(datos.error ?? 'No se pudo verificar. Probá de nuevo.')
+        return
+      }
+
+      iniciarSesion(datos)
+    } catch {
+      setError('No pudimos conectar con el servidor. Probá de nuevo.')
+    } finally {
+      setCargando(false)
     }
-
-    iniciarSesion(datos)
   }
 
   async function reenviarCodigo() {
     setError('')
     setMensaje('')
+    setCargando(true)
 
-    const respuesta = await fetch(`${API}/reenviar`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    })
-    const datos = await respuesta.json().catch(() => ({}))
+    try {
+      const respuesta = await conAviso(
+        llamar('/reenviar', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        })
+      )
+      const datos = await respuesta.json().catch(() => ({}))
 
-    if (!respuesta.ok) {
-      setError(datos.error ?? 'No pudimos enviar el correo. Probá de nuevo.')
-      return
+      if (!respuesta.ok) {
+        setError(datos.error ?? 'No pudimos enviar el correo. Probá de nuevo.')
+        return
+      }
+      setMensaje(datos.mensaje ?? '')
+    } catch {
+      setError('No pudimos conectar con el servidor. Probá de nuevo.')
+    } finally {
+      setCargando(false)
     }
-    setMensaje(datos.mensaje ?? '')
   }
 
   async function agregarTarea(e: FormEvent) {
@@ -173,19 +224,25 @@ function App() {
     const limpio = texto.trim()
     if (limpio === '') return
 
-    const respuesta = await pedir('/tareas', token, {
-      method: 'POST',
-      body: JSON.stringify({ texto: limpio }),
-    })
-    if (sesionVencida(respuesta) || !respuesta.ok) return
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          '/tareas',
+          { method: 'POST', body: JSON.stringify({ texto: limpio }) },
+          token
+        )
+      )
+      if (sesionVencida(respuesta) || !respuesta.ok) return
 
-    const nueva: Tarea = await respuesta.json()
-    setTareas([...tareas, nueva])
-    setTexto('')
+      const nueva: Tarea = await respuesta.json()
+      setTareas([...tareas, nueva])
+      setTexto('')
+    } catch {
+      setError('No pudimos conectar con el servidor.')
+    }
   }
 
-
-    async function alternarCompletada(id: number) {
+  async function alternarCompletada(id: number) {
     const tarea = tareas.find((t) => t.id === id)
     if (!tarea) return
     const nuevoValor = !tarea.completada
@@ -195,26 +252,47 @@ function App() {
       tareas.map((t) => (t.id === id ? { ...t, completada: nuevoValor } : t))
     )
 
-    const respuesta = await pedir(`/tareas/${id}`, token, {
-      method: 'PATCH',
-      body: JSON.stringify({ completada: nuevoValor }),
-    })
-    if (sesionVencida(respuesta)) return
-    if (!respuesta.ok) setTareas(anteriores)
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          `/tareas/${id}`,
+          { method: 'PATCH', body: JSON.stringify({ completada: nuevoValor }) },
+          token
+        )
+      )
+      if (sesionVencida(respuesta)) return
+      if (!respuesta.ok) setTareas(anteriores)
+    } catch {
+      setTareas(anteriores)
+    }
   }
 
   async function eliminarTarea(id: number) {
     const anteriores = tareas
     setTareas(tareas.filter((t) => t.id !== id))
 
-    const respuesta = await pedir(`/tareas/${id}`, token, { method: 'DELETE' })
-    if (sesionVencida(respuesta)) return
-    if (!respuesta.ok) setTareas(anteriores)
+    try {
+      const respuesta = await conAviso(
+        llamar(`/tareas/${id}`, { method: 'DELETE' }, token)
+      )
+      if (sesionVencida(respuesta)) return
+      if (!respuesta.ok) setTareas(anteriores)
+    } catch {
+      setTareas(anteriores)
+    }
   }
+
+  const avisoConexion = conectando ? (
+    <div className="aviso" role="status">
+      <span className="spinner" />
+      Conectando con el servidor… la primera vez puede tardar hasta un minuto.
+    </div>
+  ) : null
 
   if (!token && modo === 'verificar') {
     return (
       <main className="tarjeta">
+        {avisoConexion}
         <h1>Verificá tu correo</h1>
         <p className="subtitulo">
           Ingresá el código de 6 dígitos que te enviamos a {email}.
@@ -233,18 +311,23 @@ function App() {
           <button
             className="primario"
             type="submit"
-            disabled={codigo.length !== 6}
+            disabled={codigo.length !== 6 || cargando}
           >
-            Verificar
+            {cargando && <span className="spinner" />}
+            {cargando ? 'Verificando…' : 'Verificar'}
           </button>
         </form>
 
         {error && <p className="error">{error}</p>}
 
-        <button className="enlace" onClick={reenviarCodigo}>
+        <button className="enlace" onClick={reenviarCodigo} disabled={cargando}>
           Reenviar código
         </button>
-        <button className="enlace" onClick={() => cambiarModo('login')}>
+        <button
+          className="enlace"
+          onClick={() => cambiarModo('login')}
+          disabled={cargando}
+        >
           Volver a iniciar sesión
         </button>
       </main>
@@ -252,8 +335,18 @@ function App() {
   }
 
   if (!token) {
+    const textoBoton =
+      modo === 'login'
+        ? cargando
+          ? 'Ingresando…'
+          : 'Entrar'
+        : cargando
+          ? 'Registrando…'
+          : 'Registrarme'
+
     return (
       <main className="tarjeta">
+        {avisoConexion}
         <h1>{modo === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}</h1>
         <p className="subtitulo">
           {modo === 'login'
@@ -274,8 +367,9 @@ function App() {
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Contraseña (mínimo 8 caracteres)"
           />
-          <button className="primario" type="submit">
-            {modo === 'login' ? 'Entrar' : 'Registrarme'}
+          <button className="primario" type="submit" disabled={cargando}>
+            {cargando && <span className="spinner" />}
+            {textoBoton}
           </button>
         </form>
 
@@ -284,6 +378,7 @@ function App() {
         <button
           className="enlace"
           onClick={() => cambiarModo(modo === 'login' ? 'registro' : 'login')}
+          disabled={cargando}
         >
           {modo === 'login'
             ? '¿No tenés cuenta? Registrate'
@@ -297,6 +392,7 @@ function App() {
 
   return (
     <main className="tarjeta">
+      {avisoConexion}
       <div className="barra-sesion">
         <span>{emailSesion}</span>
         <button className="secundario" onClick={cerrarSesion}>
@@ -310,6 +406,8 @@ function App() {
           ? 'Todavía no hay tareas. ¡Agregá la primera!'
           : `${pendientes} pendientes de ${tareas.length}`}
       </p>
+
+      {error && <p className="error">{error}</p>}
 
       <form className="formulario" onSubmit={agregarTarea}>
         <input
