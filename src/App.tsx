@@ -64,6 +64,13 @@ function App() {
   const [nombreCategoria, setNombreCategoria] = useState('')
   const [colorCategoria, setColorCategoria] = useState(COLORES[5])
 
+  const [passwordActual, setPasswordActual] = useState('')
+  const [passwordNueva, setPasswordNueva] = useState('')
+  const [passwordRepetida, setPasswordRepetida] = useState('')
+  const [errorPassword, setErrorPassword] = useState('')
+  const [mensajePassword, setMensajePassword] = useState('')
+  const [cambiandoPassword, setCambiandoPassword] = useState(false)
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [codigo, setCodigo] = useState('')
@@ -134,6 +141,11 @@ function App() {
     setTareas([])
     setCategorias([])
     setFiltro('todas')
+    setPasswordActual('')
+    setPasswordNueva('')
+    setPasswordRepetida('')
+    setErrorPassword('')
+    setMensajePassword('')
     setModo('login')
   }
 
@@ -335,6 +347,56 @@ function App() {
     }
   }
 
+
+    async function cambiarPassword(e: FormEvent) {
+    e.preventDefault()
+    setErrorPassword('')
+    setMensajePassword('')
+
+    if (passwordNueva.length < 8) {
+      setErrorPassword('La contraseña nueva debe tener al menos 8 caracteres.')
+      return
+    }
+    if (passwordNueva !== passwordRepetida) {
+      setErrorPassword('Las contraseñas nuevas no coinciden.')
+      return
+    }
+
+    setCambiandoPassword(true)
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          '/cambiar-password',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              actual: passwordActual,
+              nueva: passwordNueva,
+            }),
+          },
+          token
+        )
+      )
+      if (sesionVencida(respuesta)) return
+
+      const datos = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        setErrorPassword(datos.error ?? 'No se pudo cambiar la contraseña.')
+        return
+      }
+
+      setMensajePassword('Contraseña actualizada.')
+      setPasswordActual('')
+      setPasswordNueva('')
+      setPasswordRepetida('')
+    } catch {
+      setErrorPassword('No pudimos conectar con el servidor.')
+    } finally {
+      setCambiandoPassword(false)
+    }
+  }
+
+
   async function agregarCategoria(e: FormEvent) {
     e.preventDefault()
     const nombre = nombreCategoria.trim()
@@ -522,6 +584,43 @@ function App() {
           Cerrar sesión
         </button>
       </div>
+
+            <details className="nueva-categoria">
+        <summary>Cambiar contraseña</summary>
+        <form className="formulario vertical" onSubmit={cambiarPassword}>
+          <input
+            type="password"
+            value={passwordActual}
+            autoComplete="current-password"
+            onChange={(e) => setPasswordActual(e.target.value)}
+            placeholder="Contraseña actual"
+          />
+          <input
+            type="password"
+            value={passwordNueva}
+            autoComplete="new-password"
+            onChange={(e) => setPasswordNueva(e.target.value)}
+            placeholder="Contraseña nueva (mínimo 8 caracteres)"
+          />
+          <input
+            type="password"
+            value={passwordRepetida}
+            autoComplete="new-password"
+            onChange={(e) => setPasswordRepetida(e.target.value)}
+            placeholder="Repetir la contraseña nueva"
+          />
+          <button
+            className="primario"
+            type="submit"
+            disabled={cambiandoPassword}
+          >
+            {cambiandoPassword && <span className="spinner" />}
+            {cambiandoPassword ? 'Guardando…' : 'Guardar contraseña'}
+          </button>
+        </form>
+        {errorPassword && <p className="error">{errorPassword}</p>}
+        {mensajePassword && <p className="mensaje">{mensajePassword}</p>}
+      </details>
 
       <h1>Lista de Tareas</h1>
       <p className="subtitulo">
