@@ -299,3 +299,52 @@ button.chip-quitar:hover {
   border-radius: 50%;
   background: var(--color, var(--texto-suave));
 }
+
+/* Formulario de nueva tarea: se parte en dos líneas si no entra */
+.formulario:not(.vertical) {
+  flex-wrap: wrap;
+}
+
+.formulario:not(.vertical) input:not([type='checkbox']) {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* Texto de la tarea: pide un ancho mínimo razonable */
+.tarea span {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* Pantallas chicas */
+@media (max-width: 480px) {
+  #root {
+    padding: 24px 12px;
+  }
+
+  .tarjeta {
+    padding: 18px;
+  }
+
+  /* El texto ocupa toda la línea al lado del checkbox */
+  .tarea span {
+    flex-basis: calc(100% - 40px);
+  }
+
+  /* Debajo van el selector y el botón, alineados con el texto */
+  .tarea select {
+    flex: 1;
+    max-width: none;
+    margin-left: 30px;
+  }
+
+  /* iOS hace zoom al tocar campos con letra menor a 16px */
+  select {
+    font-size: 1rem;
+  }
+
+  .formulario:not(.vertical) select {
+    flex: 1;
+    max-width: none;
+  }
+}
