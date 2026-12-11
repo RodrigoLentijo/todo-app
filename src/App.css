@@ -195,3 +195,107 @@ button:disabled {
   margin-right: 0;
   flex-shrink: 0;
 }
+
+.tarea {
+  flex-wrap: wrap;
+  border-left: 4px solid var(--color, var(--borde));
+}
+
+select {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 6px 8px;
+  max-width: 150px;
+  color: var(--texto);
+  background: var(--fondo);
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+}
+
+.nueva-categoria {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px dashed var(--borde);
+  border-radius: 12px;
+}
+
+.nueva-categoria summary {
+  cursor: pointer;
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+}
+
+.nueva-categoria .formulario {
+  margin: 12px 0 0;
+}
+
+.colores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+button.color {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--color);
+}
+
+button.color.elegido {
+  border-color: var(--texto);
+}
+
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.chip-grupo {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.chip-grupo.activo {
+  border-color: var(--color, var(--acento));
+  background: color-mix(in srgb, var(--color, var(--acento)) 16%, transparent);
+}
+
+button.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--texto);
+  font-size: 0.85rem;
+}
+
+button.chip-quitar {
+  padding: 5px 8px 5px 2px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--texto-suave);
+  font-size: 0.75rem;
+}
+
+button.chip-quitar:hover {
+  color: var(--peligro);
+}
+
+.punto {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color, var(--texto-suave));
+}

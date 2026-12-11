@@ -1,16 +1,34 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import './App.css'
+
+type Categoria = {
+  id: number
+  nombre: string
+  color: string
+}
 
 type Tarea = {
   id: number
   texto: string
   completada: boolean
+  categoriaId: number | null
 }
 
 type Modo = 'login' | 'registro' | 'verificar'
+type Filtro = 'todas' | 'sin' | number
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api'
 const MS_AVISO_LENTO = 2500
+const COLORES = [
+  '#ef4444',
+  '#f97316',
+  '#eab308',
+  '#22c55e',
+  '#14b8a6',
+  '#3b82f6',
+  '#8b5cf6',
+  '#ec4899',
+]
 
 function llamar(
   ruta: string,
@@ -39,7 +57,12 @@ function App() {
     localStorage.getItem('email')
   )
   const [tareas, setTareas] = useState<Tarea[]>([])
+  const [categorias, setCategorias] = useState<Categoria[]>([])
   const [texto, setTexto] = useState('')
+  const [categoriaTarea, setCategoriaTarea] = useState('')
+  const [filtro, setFiltro] = useState<Filtro>('todas')
+  const [nombreCategoria, setNombreCategoria] = useState('')
+  const [colorCategoria, setColorCategoria] = useState(COLORES[5])
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -56,16 +79,19 @@ function App() {
 
     const temporizador = setTimeout(() => setConectando(true), MS_AVISO_LENTO)
 
-    llamar('/tareas', {}, token)
-      .then((respuesta) => {
-        if (respuesta.status === 401) {
+    Promise.all([
+      llamar('/tareas', {}, token),
+      llamar('/categorias', {}, token),
+    ])
+      .then(async ([resTareas, resCategorias]) => {
+        if (resTareas.status === 401 || resCategorias.status === 401) {
           limpiarSesion()
           setToken(null)
-          return []
+          return
         }
-        return respuesta.json()
+        setTareas(resTareas.ok ? await resTareas.json() : [])
+        setCategorias(resCategorias.ok ? await resCategorias.json() : [])
       })
-      .then((datos) => setTareas(datos))
       .catch(() => setError('No pudimos conectar con el servidor.'))
       .finally(() => {
         clearTimeout(temporizador)
@@ -106,6 +132,8 @@ function App() {
     setToken(null)
     setEmailSesion(null)
     setTareas([])
+    setCategorias([])
+    setFiltro('todas')
     setModo('login')
   }
 
@@ -228,7 +256,13 @@ function App() {
       const respuesta = await conAviso(
         llamar(
           '/tareas',
-          { method: 'POST', body: JSON.stringify({ texto: limpio }) },
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              texto: limpio,
+              categoriaId: categoriaTarea === '' ? null : Number(categoriaTarea),
+            }),
+          },
           token
         )
       )
@@ -267,6 +301,25 @@ function App() {
     }
   }
 
+  async function cambiarCategoria(id: number, categoriaId: number | null) {
+    const anteriores = tareas
+    setTareas(tareas.map((t) => (t.id === id ? { ...t, categoriaId } : t)))
+
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          `/tareas/${id}`,
+          { method: 'PATCH', body: JSON.stringify({ categoriaId }) },
+          token
+        )
+      )
+      if (sesionVencida(respuesta)) return
+      if (!respuesta.ok) setTareas(anteriores)
+    } catch {
+      setTareas(anteriores)
+    }
+  }
+
   async function eliminarTarea(id: number) {
     const anteriores = tareas
     setTareas(tareas.filter((t) => t.id !== id))
@@ -279,6 +332,70 @@ function App() {
       if (!respuesta.ok) setTareas(anteriores)
     } catch {
       setTareas(anteriores)
+    }
+  }
+
+  async function agregarCategoria(e: FormEvent) {
+    e.preventDefault()
+    const nombre = nombreCategoria.trim()
+    if (nombre === '') return
+    setError('')
+
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          '/categorias',
+          {
+            method: 'POST',
+            body: JSON.stringify({ nombre, color: colorCategoria }),
+          },
+          token
+        )
+      )
+      if (sesionVencida(respuesta)) return
+
+      const datos = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        setError(datos.error ?? 'No se pudo crear la categoría.')
+        return
+      }
+
+      setCategorias([...categorias, datos])
+      setNombreCategoria('')
+    } catch {
+      setError('No pudimos conectar con el servidor.')
+    }
+  }
+
+  async function eliminarCategoria(categoria: Categoria) {
+    const confirmado = window.confirm(
+      `¿Eliminar la categoría "${categoria.nombre}"? Las tareas no se borran: quedan sin categoría.`
+    )
+    if (!confirmado) return
+
+    const categoriasAnteriores = categorias
+    const tareasAnteriores = tareas
+
+    setCategorias(categorias.filter((c) => c.id !== categoria.id))
+    setTareas(
+      tareas.map((t) =>
+        t.categoriaId === categoria.id ? { ...t, categoriaId: null } : t
+      )
+    )
+    if (filtro === categoria.id) setFiltro('todas')
+
+    try {
+      const respuesta = await conAviso(
+        llamar(`/categorias/${categoria.id}`, { method: 'DELETE' }, token)
+      )
+      if (sesionVencida(respuesta)) return
+      if (!respuesta.ok) {
+        setCategorias(categoriasAnteriores)
+        setTareas(tareasAnteriores)
+      }
+    } catch {
+      setCategorias(categoriasAnteriores)
+      setTareas(tareasAnteriores)
     }
   }
 
@@ -389,6 +506,12 @@ function App() {
   }
 
   const pendientes = tareas.filter((t) => !t.completada).length
+  const categoriaPorId = new Map(categorias.map((c) => [c.id, c]))
+  const tareasVisibles = tareas.filter((t) => {
+    if (filtro === 'todas') return true
+    if (filtro === 'sin') return t.categoriaId === null
+    return t.categoriaId === filtro
+  })
 
   return (
     <main className="tarjeta">
@@ -409,31 +532,142 @@ function App() {
 
       {error && <p className="error">{error}</p>}
 
+      <details className="nueva-categoria">
+        <summary>Nueva categoría</summary>
+        <form onSubmit={agregarCategoria}>
+          <div className="formulario">
+            <input
+              value={nombreCategoria}
+              maxLength={30}
+              onChange={(e) => setNombreCategoria(e.target.value)}
+              placeholder="Nombre (por ejemplo, Trabajo)"
+            />
+            <button className="primario" type="submit">
+              Crear
+            </button>
+          </div>
+          <div className="colores">
+            {COLORES.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className={color === colorCategoria ? 'color elegido' : 'color'}
+                style={{ '--color': color } as CSSProperties}
+                aria-label={`Color ${color}`}
+                onClick={() => setColorCategoria(color)}
+              />
+            ))}
+          </div>
+        </form>
+      </details>
+
+      {categorias.length > 0 && (
+        <div className="filtros">
+          <span className={filtro === 'todas' ? 'chip-grupo activo' : 'chip-grupo'}>
+            <button className="chip" onClick={() => setFiltro('todas')}>
+              Todas
+            </button>
+          </span>
+
+          {categorias.map((c) => (
+            <span
+              key={c.id}
+              className={filtro === c.id ? 'chip-grupo activo' : 'chip-grupo'}
+              style={{ '--color': c.color } as CSSProperties}
+            >
+              <button className="chip" onClick={() => setFiltro(c.id)}>
+                <span className="punto" />
+                {c.nombre}
+              </button>
+              <button
+                className="chip-quitar"
+                onClick={() => eliminarCategoria(c)}
+                aria-label={`Eliminar la categoría ${c.nombre}`}
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+
+          <span className={filtro === 'sin' ? 'chip-grupo activo' : 'chip-grupo'}>
+            <button className="chip" onClick={() => setFiltro('sin')}>
+              Sin categoría
+            </button>
+          </span>
+        </div>
+      )}
+
       <form className="formulario" onSubmit={agregarTarea}>
         <input
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
           placeholder="Nueva tarea..."
         />
+        {categorias.length > 0 && (
+          <select
+            value={categoriaTarea}
+            onChange={(e) => setCategoriaTarea(e.target.value)}
+            aria-label="Categoría de la nueva tarea"
+          >
+            <option value="">Sin categoría</option>
+            {categorias.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+        )}
         <button className="primario" type="submit">
           Agregar
         </button>
       </form>
 
+      {tareas.length > 0 && tareasVisibles.length === 0 && (
+        <p className="mensaje">No hay tareas en este filtro.</p>
+      )}
+
       <ul className="lista">
-        {tareas.map((t) => (
-          <li key={t.id} className={t.completada ? 'tarea completada' : 'tarea'}>
-            <input
-              type="checkbox"
-              checked={t.completada}
-              onChange={() => alternarCompletada(t.id)}
-            />
-            <span>{t.texto}</span>
-            <button className="peligro" onClick={() => eliminarTarea(t.id)}>
-              Eliminar
-            </button>
-          </li>
-        ))}
+        {tareasVisibles.map((t) => {
+          const categoria =
+            t.categoriaId !== null ? categoriaPorId.get(t.categoriaId) : undefined
+
+          return (
+            <li
+              key={t.id}
+              className={t.completada ? 'tarea completada' : 'tarea'}
+              style={{ '--color': categoria?.color } as CSSProperties}
+            >
+              <input
+                type="checkbox"
+                checked={t.completada}
+                onChange={() => alternarCompletada(t.id)}
+              />
+              <span>{t.texto}</span>
+              {categorias.length > 0 && (
+                <select
+                  value={t.categoriaId ?? ''}
+                  onChange={(e) =>
+                    cambiarCategoria(
+                      t.id,
+                      e.target.value === '' ? null : Number(e.target.value)
+                    )
+                  }
+                  aria-label={`Categoría de la tarea ${t.texto}`}
+                >
+                  <option value="">Sin categoría</option>
+                  {categorias.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button className="peligro" onClick={() => eliminarTarea(t.id)}>
+                Eliminar
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </main>
   )
