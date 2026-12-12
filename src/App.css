@@ -348,3 +348,44 @@ button.chip-quitar:hover {
     max-width: none;
   }
 }
+
+button.usuario {
+  max-width: 62%;
+  padding: 4px 0;
+  overflow: hidden;
+  background: none;
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.usuario:hover {
+  color: var(--texto);
+}
+
+button.volver {
+  margin-bottom: 12px;
+  padding: 0;
+  background: none;
+  color: var(--acento);
+  font-size: 0.9rem;
+}
+
+button.volver:hover {
+  text-decoration: underline;
+}
+
+.seccion {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--borde);
+}
+
+.seccion h2 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}

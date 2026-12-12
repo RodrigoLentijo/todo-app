@@ -16,6 +16,7 @@ type Tarea = {
 
 type Modo = 'login' | 'registro' | 'verificar'
 type Filtro = 'todas' | 'sin' | number
+type Pantalla = 'tareas' | 'perfil'
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api'
 const MS_AVISO_LENTO = 2500
@@ -56,6 +57,7 @@ function App() {
   const [emailSesion, setEmailSesion] = useState<string | null>(
     localStorage.getItem('email')
   )
+  const [pantalla, setPantalla] = useState<Pantalla>('tareas')
   const [tareas, setTareas] = useState<Tarea[]>([])
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [texto, setTexto] = useState('')
@@ -63,6 +65,12 @@ function App() {
   const [filtro, setFiltro] = useState<Filtro>('todas')
   const [nombreCategoria, setNombreCategoria] = useState('')
   const [colorCategoria, setColorCategoria] = useState(COLORES[5])
+
+  const [nombreUsuario, setNombreUsuario] = useState<string | null>(null)
+  const [nombreEditado, setNombreEditado] = useState('')
+  const [guardandoNombre, setGuardandoNombre] = useState(false)
+  const [errorNombre, setErrorNombre] = useState('')
+  const [mensajeNombre, setMensajeNombre] = useState('')
 
   const [passwordActual, setPasswordActual] = useState('')
   const [passwordNueva, setPasswordNueva] = useState('')
@@ -89,8 +97,9 @@ function App() {
     Promise.all([
       llamar('/tareas', {}, token),
       llamar('/categorias', {}, token),
+      llamar('/perfil', {}, token),
     ])
-      .then(async ([resTareas, resCategorias]) => {
+      .then(async ([resTareas, resCategorias, resPerfil]) => {
         if (resTareas.status === 401 || resCategorias.status === 401) {
           limpiarSesion()
           setToken(null)
@@ -98,6 +107,10 @@ function App() {
         }
         setTareas(resTareas.ok ? await resTareas.json() : [])
         setCategorias(resCategorias.ok ? await resCategorias.json() : [])
+
+        const perfil = resPerfil.ok ? await resPerfil.json() : null
+        setNombreUsuario(perfil?.nombre ?? null)
+        setNombreEditado(perfil?.nombre ?? '')
       })
       .catch(() => setError('No pudimos conectar con el servidor.'))
       .finally(() => {
@@ -127,6 +140,7 @@ function App() {
     localStorage.setItem('email', datos.email)
     setToken(datos.token)
     setEmailSesion(datos.email)
+    setPantalla('tareas')
     setEmail('')
     setPassword('')
     setCodigo('')
@@ -141,12 +155,26 @@ function App() {
     setTareas([])
     setCategorias([])
     setFiltro('todas')
+    setPantalla('tareas')
+    setNombreUsuario(null)
+    setNombreEditado('')
+    setErrorNombre('')
+    setMensajeNombre('')
     setPasswordActual('')
     setPasswordNueva('')
     setPasswordRepetida('')
     setErrorPassword('')
     setMensajePassword('')
     setModo('login')
+  }
+
+  function abrirPerfil() {
+    setErrorNombre('')
+    setMensajeNombre('')
+    setErrorPassword('')
+    setMensajePassword('')
+    setNombreEditado(nombreUsuario ?? '')
+    setPantalla('perfil')
   }
 
   function sesionVencida(respuesta: Response) {
@@ -259,6 +287,86 @@ function App() {
     }
   }
 
+  async function guardarNombre(e: FormEvent) {
+    e.preventDefault()
+    setErrorNombre('')
+    setMensajeNombre('')
+    setGuardandoNombre(true)
+
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          '/perfil',
+          { method: 'PATCH', body: JSON.stringify({ nombre: nombreEditado }) },
+          token
+        )
+      )
+      if (sesionVencida(respuesta)) return
+
+      const datos = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        setErrorNombre(datos.error ?? 'No se pudo guardar el nombre.')
+        return
+      }
+
+      setNombreUsuario(datos.nombre ?? null)
+      setNombreEditado(datos.nombre ?? '')
+      setMensajeNombre(datos.nombre ? 'Nombre actualizado.' : 'Nombre eliminado.')
+    } catch {
+      setErrorNombre('No pudimos conectar con el servidor.')
+    } finally {
+      setGuardandoNombre(false)
+    }
+  }
+
+  async function cambiarPassword(e: FormEvent) {
+    e.preventDefault()
+    setErrorPassword('')
+    setMensajePassword('')
+
+    if (passwordNueva.length < 8) {
+      setErrorPassword('La contraseña nueva debe tener al menos 8 caracteres.')
+      return
+    }
+    if (passwordNueva !== passwordRepetida) {
+      setErrorPassword('Las contraseñas nuevas no coinciden.')
+      return
+    }
+
+    setCambiandoPassword(true)
+    try {
+      const respuesta = await conAviso(
+        llamar(
+          '/cambiar-password',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              actual: passwordActual,
+              nueva: passwordNueva,
+            }),
+          },
+          token
+        )
+      )
+      if (sesionVencida(respuesta)) return
+
+      const datos = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        setErrorPassword(datos.error ?? 'No se pudo cambiar la contraseña.')
+        return
+      }
+
+      setMensajePassword('Contraseña actualizada.')
+      setPasswordActual('')
+      setPasswordNueva('')
+      setPasswordRepetida('')
+    } catch {
+      setErrorPassword('No pudimos conectar con el servidor.')
+    } finally {
+      setCambiandoPassword(false)
+    }
+  }
+
   async function agregarTarea(e: FormEvent) {
     e.preventDefault()
     const limpio = texto.trim()
@@ -346,56 +454,6 @@ function App() {
       setTareas(anteriores)
     }
   }
-
-
-    async function cambiarPassword(e: FormEvent) {
-    e.preventDefault()
-    setErrorPassword('')
-    setMensajePassword('')
-
-    if (passwordNueva.length < 8) {
-      setErrorPassword('La contraseña nueva debe tener al menos 8 caracteres.')
-      return
-    }
-    if (passwordNueva !== passwordRepetida) {
-      setErrorPassword('Las contraseñas nuevas no coinciden.')
-      return
-    }
-
-    setCambiandoPassword(true)
-    try {
-      const respuesta = await conAviso(
-        llamar(
-          '/cambiar-password',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              actual: passwordActual,
-              nueva: passwordNueva,
-            }),
-          },
-          token
-        )
-      )
-      if (sesionVencida(respuesta)) return
-
-      const datos = await respuesta.json().catch(() => ({}))
-      if (!respuesta.ok) {
-        setErrorPassword(datos.error ?? 'No se pudo cambiar la contraseña.')
-        return
-      }
-
-      setMensajePassword('Contraseña actualizada.')
-      setPasswordActual('')
-      setPasswordNueva('')
-      setPasswordRepetida('')
-    } catch {
-      setErrorPassword('No pudimos conectar con el servidor.')
-    } finally {
-      setCambiandoPassword(false)
-    }
-  }
-
 
   async function agregarCategoria(e: FormEvent) {
     e.preventDefault()
@@ -567,6 +625,85 @@ function App() {
     )
   }
 
+  if (pantalla === 'perfil') {
+    return (
+      <main className="tarjeta">
+        {avisoConexion}
+        <button className="volver" onClick={() => setPantalla('tareas')}>
+          ← Volver a mis tareas
+        </button>
+
+        <h1>Mi cuenta</h1>
+        <p className="subtitulo">{emailSesion}</p>
+
+        <section className="seccion">
+          <h2>Nombre de usuario</h2>
+          <form className="formulario" onSubmit={guardarNombre}>
+            <input
+              value={nombreEditado}
+              maxLength={30}
+              onChange={(e) => setNombreEditado(e.target.value)}
+              placeholder="Cómo querés que te llamemos"
+            />
+            <button
+              className="primario"
+              type="submit"
+              disabled={guardandoNombre}
+            >
+              {guardandoNombre && <span className="spinner" />}
+              {guardandoNombre ? 'Guardando…' : 'Guardar'}
+            </button>
+          </form>
+          {errorNombre && <p className="error">{errorNombre}</p>}
+          {mensajeNombre && <p className="mensaje">{mensajeNombre}</p>}
+        </section>
+
+        <section className="seccion">
+          <h2>Cambiar contraseña</h2>
+          <form className="formulario vertical" onSubmit={cambiarPassword}>
+            <input
+              type="password"
+              value={passwordActual}
+              autoComplete="current-password"
+              onChange={(e) => setPasswordActual(e.target.value)}
+              placeholder="Contraseña actual"
+            />
+            <input
+              type="password"
+              value={passwordNueva}
+              autoComplete="new-password"
+              onChange={(e) => setPasswordNueva(e.target.value)}
+              placeholder="Contraseña nueva (mínimo 8 caracteres)"
+            />
+            <input
+              type="password"
+              value={passwordRepetida}
+              autoComplete="new-password"
+              onChange={(e) => setPasswordRepetida(e.target.value)}
+              placeholder="Repetir la contraseña nueva"
+            />
+            <button
+              className="primario"
+              type="submit"
+              disabled={cambiandoPassword}
+            >
+              {cambiandoPassword && <span className="spinner" />}
+              {cambiandoPassword ? 'Guardando…' : 'Guardar contraseña'}
+            </button>
+          </form>
+          {errorPassword && <p className="error">{errorPassword}</p>}
+          {mensajePassword && <p className="mensaje">{mensajePassword}</p>}
+        </section>
+
+        <section className="seccion">
+          <button className="secundario" onClick={cerrarSesion}>
+            Cerrar sesión
+          </button>
+        </section>
+      </main>
+    )
+  }
+
   const pendientes = tareas.filter((t) => !t.completada).length
   const categoriaPorId = new Map(categorias.map((c) => [c.id, c]))
   const tareasVisibles = tareas.filter((t) => {
@@ -579,48 +716,17 @@ function App() {
     <main className="tarjeta">
       {avisoConexion}
       <div className="barra-sesion">
-        <span>{emailSesion}</span>
+        <button
+          className="usuario"
+          onClick={abrirPerfil}
+          title={`Mi cuenta (${emailSesion})`}
+        >
+          {nombreUsuario ?? emailSesion}
+        </button>
         <button className="secundario" onClick={cerrarSesion}>
           Cerrar sesión
         </button>
       </div>
-
-            <details className="nueva-categoria">
-        <summary>Cambiar contraseña</summary>
-        <form className="formulario vertical" onSubmit={cambiarPassword}>
-          <input
-            type="password"
-            value={passwordActual}
-            autoComplete="current-password"
-            onChange={(e) => setPasswordActual(e.target.value)}
-            placeholder="Contraseña actual"
-          />
-          <input
-            type="password"
-            value={passwordNueva}
-            autoComplete="new-password"
-            onChange={(e) => setPasswordNueva(e.target.value)}
-            placeholder="Contraseña nueva (mínimo 8 caracteres)"
-          />
-          <input
-            type="password"
-            value={passwordRepetida}
-            autoComplete="new-password"
-            onChange={(e) => setPasswordRepetida(e.target.value)}
-            placeholder="Repetir la contraseña nueva"
-          />
-          <button
-            className="primario"
-            type="submit"
-            disabled={cambiandoPassword}
-          >
-            {cambiandoPassword && <span className="spinner" />}
-            {cambiandoPassword ? 'Guardando…' : 'Guardar contraseña'}
-          </button>
-        </form>
-        {errorPassword && <p className="error">{errorPassword}</p>}
-        {mensajePassword && <p className="mensaje">{mensajePassword}</p>}
-      </details>
 
       <h1>Lista de Tareas</h1>
       <p className="subtitulo">
