@@ -14,7 +14,7 @@ type Tarea = {
   categoriaId: number | null
 }
 
-type Modo = 'login' | 'registro' | 'verificar'
+type Modo = 'login' | 'registro' | 'verificar' | 'olvide' | 'restablecer'
 type Filtro = 'todas' | 'sin' | number
 type Pantalla = 'tareas' | 'perfil'
 
@@ -82,6 +82,7 @@ function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [codigo, setCodigo] = useState('')
+  const [passwordConfirmacion, setPasswordConfirmacion] = useState('')
   const [modo, setModo] = useState<Modo>('login')
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
@@ -367,6 +368,75 @@ function App() {
     }
   }
 
+  async function pedirCodigoRestablecimiento(e?: FormEvent) {
+    e?.preventDefault()
+    setError('')
+    setMensaje('')
+    setCargando(true)
+
+    try {
+      const respuesta = await conAviso(
+        llamar('/olvide-password', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        })
+      )
+      const datos = await respuesta.json().catch(() => ({}))
+
+      if (!respuesta.ok) {
+        setError(datos.error ?? 'No se pudo enviar el pedido. Probá de nuevo.')
+        return
+      }
+
+      setModo('restablecer')
+      setMensaje(datos.mensaje ?? '')
+    } catch {
+      setError('No pudimos conectar con el servidor. Probá de nuevo.')
+    } finally {
+      setCargando(false)
+    }
+  }
+
+  async function restablecerPassword(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+
+    if (password.length < 8) {
+      setError('La contraseña nueva debe tener al menos 8 caracteres.')
+      return
+    }
+    if (password !== passwordConfirmacion) {
+      setError('Las contraseñas no coinciden.')
+      return
+    }
+
+    setCargando(true)
+    try {
+      const respuesta = await conAviso(
+        llamar('/restablecer-password', {
+          method: 'POST',
+          body: JSON.stringify({ email, codigo, nueva: password }),
+        })
+      )
+      const datos = await respuesta.json().catch(() => ({}))
+
+      if (!respuesta.ok) {
+        setError(datos.error ?? 'No se pudo cambiar la contraseña.')
+        return
+      }
+
+      setCodigo('')
+      setPassword('')
+      setPasswordConfirmacion('')
+      setModo('login')
+      setMensaje('Contraseña actualizada. Ya podés iniciar sesión con la nueva.')
+    } catch {
+      setError('No pudimos conectar con el servidor. Probá de nuevo.')
+    } finally {
+      setCargando(false)
+    }
+  }
+
   async function agregarTarea(e: FormEvent) {
     e.preventDefault()
     const limpio = texto.trim()
@@ -571,6 +641,113 @@ function App() {
     )
   }
 
+  if (!token && modo === 'olvide') {
+    return (
+      <main className="tarjeta">
+        {avisoConexion}
+        <h1>Recuperar contraseña</h1>
+        <p className="subtitulo">
+          Ingresá tu email y te enviamos un código para elegir una contraseña
+          nueva.
+        </p>
+
+        <form
+          className="formulario vertical"
+          onSubmit={pedirCodigoRestablecimiento}
+        >
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email"
+          />
+          <button
+            className="primario"
+            type="submit"
+            disabled={cargando || email.trim() === ''}
+          >
+            {cargando && <span className="spinner" />}
+            {cargando ? 'Enviando…' : 'Enviar código'}
+          </button>
+        </form>
+
+        {error && <p className="error">{error}</p>}
+
+        <button
+          className="enlace"
+          onClick={() => cambiarModo('login')}
+          disabled={cargando}
+        >
+          Volver a iniciar sesión
+        </button>
+      </main>
+    )
+  }
+
+  if (!token && modo === 'restablecer') {
+    return (
+      <main className="tarjeta">
+        {avisoConexion}
+        <h1>Elegí una contraseña nueva</h1>
+        <p className="subtitulo">
+          Ingresá el código de 6 dígitos que te enviamos a {email} y tu
+          contraseña nueva.
+        </p>
+
+        {mensaje && <p className="mensaje">{mensaje}</p>}
+
+        <form className="formulario vertical" onSubmit={restablecerPassword}>
+          <input
+            value={codigo}
+            inputMode="numeric"
+            maxLength={6}
+            onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))}
+            placeholder="Código de 6 dígitos"
+          />
+          <input
+            type="password"
+            value={password}
+            autoComplete="new-password"
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Contraseña nueva (mínimo 8 caracteres)"
+          />
+          <input
+            type="password"
+            value={passwordConfirmacion}
+            autoComplete="new-password"
+            onChange={(e) => setPasswordConfirmacion(e.target.value)}
+            placeholder="Repetir la contraseña nueva"
+          />
+          <button
+            className="primario"
+            type="submit"
+            disabled={codigo.length !== 6 || cargando}
+          >
+            {cargando && <span className="spinner" />}
+            {cargando ? 'Guardando…' : 'Cambiar contraseña'}
+          </button>
+        </form>
+
+        {error && <p className="error">{error}</p>}
+
+        <button
+          className="enlace"
+          onClick={() => pedirCodigoRestablecimiento()}
+          disabled={cargando}
+        >
+          Reenviar código
+        </button>
+        <button
+          className="enlace"
+          onClick={() => cambiarModo('login')}
+          disabled={cargando}
+        >
+          Volver a iniciar sesión
+        </button>
+      </main>
+    )
+  }
+
   if (!token) {
     const textoBoton =
       modo === 'login'
@@ -590,6 +767,8 @@ function App() {
             ? 'Entrá para ver tus tareas.'
             : 'Registrate para guardar tus tareas.'}
         </p>
+
+        {mensaje && <p className="mensaje">{mensaje}</p>}
 
         <form className="formulario vertical" onSubmit={enviarCredenciales}>
           <input
@@ -611,6 +790,17 @@ function App() {
         </form>
 
         {error && <p className="error">{error}</p>}
+
+        {modo === 'login' && (
+          <button
+            type="button"
+            className="enlace"
+            onClick={() => cambiarModo('olvide')}
+            disabled={cargando}
+          >
+            ¿Olvidaste tu contraseña?
+          </button>
+        )}
 
         <button
           className="enlace"
